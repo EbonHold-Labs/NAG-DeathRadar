@@ -641,6 +641,7 @@ end
 -- ============================ load ============================
 
 local loggedIn = false
+local ready = false -- true once this addon's ADDON_LOADED has made NAGDeathRadarSettings
 local function initModules()
     for _, m in ipairs(ns.modules) do
         if m.Init then m.Init() end
@@ -661,14 +662,17 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == addonName then
         NAGDeathRadarSettings = ns.InitSettings(NAGDeathRadarSettings)
         ns.data, ns.dataReason = ns.LoadData(_G.NAGDeathData)
+        ready = true
         -- Loaded after login (LoadAddOn from another addon, e.g. the NAG app's welcome on a load-on-demand copy):
-        -- PLAYER_LOGIN has already fired and will not come again, so start now.
+        -- PLAYER_LOGIN has already fired and will not come again, so start now. Likewise when PLAYER_LOGIN reached
+        -- this frame before this ADDON_LOADED (IsLoggedIn() is true from then on): every module reads the
+        -- settings, so nothing starts before them.
         if IsLoggedIn() then login() end
     elseif event == "ADDON_LOADED" and arg1 == "Blizzard_WorldMap" and loggedIn then
         initModules() -- each Init runs once; the overlay's waits for the world map
         ns.Apply()
     elseif event == "PLAYER_LOGIN" then
-        login()
+        if ready then login() end -- before ADDON_LOADED: that event starts it, once the settings exist
     end
 end)
 
