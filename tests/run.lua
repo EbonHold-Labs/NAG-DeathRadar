@@ -2349,5 +2349,52 @@ test("a LoadAddOn after login starts the radar at its ADDON_LOADED, once", funct
     eq(#S.panels, panels, "a PLAYER_LOGIN after that builds nothing twice")
 end)
 
+-- relay 14878 (Forever 1.60.1, 0.4.x): "overlay.lua:228: attempt to index local 's' (a nil value)" from the map's
+-- OnMapChanged hook. When PLAYER_LOGIN reaches the radar before its own ADDON_LOADED, the start-up ran with
+-- NAGDeathRadarSettings still nil: BuildToggle raised at login and the hook it installed redrew from a nil table.
+-- Now PLAYER_LOGIN only marks the start as pending and ADDON_LOADED, which makes the settings, starts it.
+test("a PLAYER_LOGIN before the radar's ADDON_LOADED waits for the settings, then starts once", function()
+    boot("nagdeath_base0.lua", { perspective = true })
+    local panels, updates = #S.panels, S.liveUpdates()
+    assert(panels > 0 and updates > 0, "PREMISE: a login boot builds the panel and runs an OnUpdate")
+    S.reset()
+    NAGDeathRadarSettings = nil
+    local ns = {}
+    for _, f in ipairs(FILES) do
+        if f == DATA_FILE then assert(loadfile(FIXTURES .. "nagdeath_base0.lua"))()
+        else assert(loadfile(ADDON .. f))("NAGDeathRadar", ns) end
+    end
+    S.fire("PLAYER_LOGIN")
+    eq(#S.panels, 0, "PLAYER_LOGIN before ADDON_LOADED: nothing starts yet")
+    S.mapID = ELWYNN
+    WorldMapFrame:OnMapChanged() -- the reported path: a map change in that window
+    eq(NAGDeathRadarSettings, nil, "PREMISE: the settings are still missing")
+    S.fire("ADDON_LOADED", "NAGDeathRadar")
+    eq(type(NAGDeathRadarSettings), "table", "ADDON_LOADED makes the settings")
+    eq(#S.panels, panels, "then the radar starts, as a login boot")
+    eq(S.liveUpdates(), updates, "and the view runs, as a login boot")
+    S.mapID = DUROTAR
+    WorldMapFrame:OnMapChanged()
+    S.fire("PLAYER_LOGIN")
+    eq(#S.panels, panels, "a second PLAYER_LOGIN builds nothing twice")
+end)
+
+-- The draw paths' own guard, apart from the start-up order: a redraw with the settings gone draws nothing and
+-- raises nothing.
+test("a map redraw with the settings missing draws nothing and does not raise", function()
+    boot("nagdeath_base0.lua")
+    S.mapID = ELWYNN
+    WorldMapFrame:OnMapChanged()
+    local saved = NAGDeathRadarSettings
+    NAGDeathRadarSettings = nil
+    local ok, err = pcall(function()
+        S.mapID = DUROTAR
+        WorldMapFrame:OnMapChanged()
+        WorldMapFrame:Show()
+    end)
+    NAGDeathRadarSettings = saved
+    assert(ok, "a redraw with no settings must not raise: " .. tostring(err))
+end)
+
 out(("%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

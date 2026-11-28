@@ -440,8 +440,8 @@ end
 --- One paint: where the player is, the cells around, the nearest hot cell, the rim. Returns the state shown
 --- ("ok" or the centre note) for the tests.
 function R.Paint()
-    if not frame then return end
     local s = NAGDeathRadarSettings
+    if not frame or type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
     if not ns.data then local why = ns.NoDataText(); note(why); return why end
     local state, map, px, py = mapRead()
     if state ~= "plain" then note(NO_POSITION, true); return NO_POSITION end
@@ -537,6 +537,7 @@ local function onUpdate(_, elapsed)
     if sinceTick >= TICK then
         sinceTick = 0
         local s = NAGDeathRadarSettings
+        if type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
         if s.dock ~= "free" then -- the totem radar shown, hidden, resized or moved to the minimap, Rotate
             -- Minimap switched: follow it
             local target, onMinimap, scale = dockOn(s)
@@ -554,6 +555,7 @@ R.OnUpdate = onUpdate
 
 local function savePosition()
     local s = NAGDeathRadarSettings
+    if type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
     local cx, cy = frame:GetCenter()
     local ux, uy = UIParent:GetCenter()
     local scale = frame:GetScale() -- the frame answers its centre in its own units; the place is kept in UIParent's
@@ -590,8 +592,8 @@ end
 --- The mouse only while Alt is held: clicks on the world under it go through. With Alt, a left-drag moves it
 --- (unless locked) and a right-click opens the settings (out of combat).
 function R.UpdateMouse()
-    if not frame or R.dragging then return end
     local s = NAGDeathRadarSettings
+    if not frame or R.dragging or type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
     local want = s.radar and s.mode == "circle" and altDown() or false
     if want ~= R.mouse then
         R.mouse = want
@@ -780,6 +782,7 @@ end
 --- overlay.lua); the settings panel where it is missing or fails.
 function R.ShowMenu()
     local MU, s = _G.MenuUtil, NAGDeathRadarSettings
+    if type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
     local function dockTo(where)
         return function()
             s.dock = s.dock == where and "free" or where

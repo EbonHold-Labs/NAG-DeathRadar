@@ -65,8 +65,8 @@ local panel, category, registeredWith
 local settingSlider -- true while the code sets the slider: its OnValueChanged then changes nothing
 
 function ns.RefreshPanel()
-    if not panel then return end
     local s = NAGDeathRadarSettings
+    if not panel or type(s) ~= "table" then return end -- no settings yet (before this addon's ADDON_LOADED): nothing to draw from
     for key, cb in pairs(panel.boxes) do cb:SetChecked(s[key] == true) end
     for _, it in ipairs(CYCLES) do
         local v = s[it[1]]

@@ -218,8 +218,8 @@ local function noSnap(t)
 end
 
 function O.Redraw(force)
-    if not layer then return end
     local s = NAGDeathRadarSettings
+    if not layer or type(s) ~= "table" then return end -- no settings yet: nothing to draw from
     local W = mapFrame()
     local map = W and currentMap(W)
     if not force and map == lastMap then return end
@@ -374,7 +374,7 @@ function O.BuildToggle(W)
     toggle:SetScript("OnLeave", function(self)
         if ns.TooltipOwnedBy(self) then GameTooltip:Hide() end
     end)
-    toggle:SetChecked(NAGDeathRadarSettings.overlay)
+    toggle:SetChecked(type(NAGDeathRadarSettings) == "table" and NAGDeathRadarSettings.overlay == true)
     O.RaiseToggle()
 end
 
