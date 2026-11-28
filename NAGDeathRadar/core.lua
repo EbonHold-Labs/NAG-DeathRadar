@@ -601,6 +601,12 @@ end
 
 SLASH_NAGDEATHRADAR1 = "/ndr"
 SlashCmdList.NAGDEATHRADAR = function(msg)
+    -- Registered at file load, before this addon's ADDON_LOADED makes the settings: until then there is nothing
+    -- to read or change, and a command now would only be lost when the saved copy loads.
+    if type(NAGDeathRadarSettings) ~= "table" then
+        ns.Say("still loading; try /ndr again in a moment")
+        return
+    end
     local lines, action
     NAGDeathRadarSettings, lines, action = ns.Command(NAGDeathRadarSettings, msg)
     for _, l in ipairs(lines) do ns.Say(l) end
