@@ -527,7 +527,8 @@ end
 
 --- Yards from the centre to the rim now: the totem radar's while unified with it, else the player's setting.
 function R.Yards()
-    return dockedYards or NAGDeathRadarSettings.yards
+    local s = NAGDeathRadarSettings
+    return dockedYards or type(s) == "table" and s.yards or ns.defaults.yards
 end
 
 -- ============================ the frame ============================
@@ -606,7 +607,7 @@ local function stopDrag()
     R.dragging = nil
     pcall(frame.StopMovingOrSizing, frame)
     savePosition()
-    placeFrame(NAGDeathRadarSettings)
+    if type(NAGDeathRadarSettings) == "table" then placeFrame(NAGDeathRadarSettings) end
     R.UpdateMouse()
 end
 
@@ -647,7 +648,7 @@ local function showTooltip()
     GameTooltip:AddLine("NAG Death Radar")
     GameTooltip:AddLine(ns.StatusLine(), 1, 1, 1)
     GameTooltip:AddLine("Right-click: menu (minimap, totem radar, settings)", 1, 1, 1)
-    GameTooltip:AddLine("Drag: move" .. (NAGDeathRadarSettings.locked and " (locked: /ndr lock)" or ""), 1, 1, 1)
+    GameTooltip:AddLine("Drag: move" .. (type(NAGDeathRadarSettings) == "table" and NAGDeathRadarSettings.locked and " (locked: /ndr lock)" or ""), 1, 1, 1)
     GameTooltip:Show()
 end
 
@@ -732,7 +733,7 @@ function R.Init()
     frame.dist = dist
 
     frame:SetScript("OnDragStart", function()
-        if NAGDeathRadarSettings.locked or docked or not altDown() then return end
+        if type(NAGDeathRadarSettings) ~= "table" or NAGDeathRadarSettings.locked or docked or not altDown() then return end
         frame:StartMoving()
         R.dragging = true
     end)

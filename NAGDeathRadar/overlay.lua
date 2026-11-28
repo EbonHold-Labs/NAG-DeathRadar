@@ -219,7 +219,12 @@ end
 
 function O.Redraw(force)
     local s = NAGDeathRadarSettings
-    if not layer or type(s) ~= "table" then return end -- no settings yet: nothing to draw from
+    if not layer then return end
+    if type(s) ~= "table" then -- no settings yet: nothing to draw from, so clear what is drawn
+        lastMap = nil
+        hideAll()
+        return say(nil)
+    end
     local W = mapFrame()
     local map = W and currentMap(W)
     if not force and map == lastMap then return end
@@ -305,8 +310,11 @@ function O.AddMenuEntry(W)
         or type(MU.CreateCheckbox) ~= "function" or type(W.WorldMapTrackingOptionsButton) ~= "table" then
         return false
     end
-    local function isSelected() return NAGDeathRadarSettings.overlay == true end
+    local function isSelected()
+        return type(NAGDeathRadarSettings) == "table" and NAGDeathRadarSettings.overlay == true
+    end
     local function setSelected()
+        if type(NAGDeathRadarSettings) ~= "table" then return end -- no settings yet: nothing to set
         NAGDeathRadarSettings.overlay = not NAGDeathRadarSettings.overlay
         ns.Apply()
     end
@@ -344,7 +352,8 @@ end
 
 local function toggleTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:AddLine("Death heatmap: " .. (NAGDeathRadarSettings.overlay and "on" or "off"))
+    local s = NAGDeathRadarSettings
+    GameTooltip:AddLine("Death heatmap: " .. (type(s) == "table" and s.overlay and "on" or "off"))
     GameTooltip:AddLine(ns.StatusLine(), 1, 1, 1)
     GameTooltip:Show()
 end
@@ -366,6 +375,7 @@ function O.BuildToggle(W)
     text:SetPoint("RIGHT", toggle, "LEFT", -2, 0)
     text:SetText("Deaths")
     toggle:SetScript("OnClick", function(self)
+        if type(NAGDeathRadarSettings) ~= "table" then return end -- no settings yet: nothing to set
         NAGDeathRadarSettings.overlay = self:GetChecked() and true or false
         ns.Apply()
         if ns.TooltipOwnedBy(self) then toggleTip(self) end

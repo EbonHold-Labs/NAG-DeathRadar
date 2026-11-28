@@ -2352,7 +2352,8 @@ end)
 -- relay 14878 (Forever 1.60.1, 0.4.x): "overlay.lua:228: attempt to index local 's' (a nil value)" from the map's
 -- OnMapChanged hook. When PLAYER_LOGIN reaches the radar before its own ADDON_LOADED, the start-up ran with
 -- NAGDeathRadarSettings still nil: BuildToggle raised at login and the hook it installed redrew from a nil table.
--- Now PLAYER_LOGIN only marks the start as pending and ADDON_LOADED, which makes the settings, starts it.
+-- Now a PLAYER_LOGIN before the settings exist starts nothing; ADDON_LOADED, which makes them, starts it (IsLoggedIn()
+-- is true from PLAYER_LOGIN on).
 test("a PLAYER_LOGIN before the radar's ADDON_LOADED waits for the settings, then starts once", function()
     boot("nagdeath_base0.lua", { perspective = true })
     local panels, updates = #S.panels, S.liveUpdates()
@@ -2379,12 +2380,13 @@ test("a PLAYER_LOGIN before the radar's ADDON_LOADED waits for the settings, the
     eq(#S.panels, panels, "a second PLAYER_LOGIN builds nothing twice")
 end)
 
--- The draw paths' own guard, apart from the start-up order: a redraw with the settings gone draws nothing and
+-- The draw paths' own guard, apart from the start-up order: a redraw with the settings gone clears the heatmap and
 -- raises nothing.
-test("a map redraw with the settings missing draws nothing and does not raise", function()
-    boot("nagdeath_base0.lua")
+test("a map redraw with the settings missing clears the heatmap and does not raise", function()
+    local ns = boot("nagdeath_base0.lua")
     S.mapID = ELWYNN
     WorldMapFrame:OnMapChanged()
+    assert(ns.OverlayCount() > 0, "PREMISE: Elwynn's cells are drawn")
     local saved = NAGDeathRadarSettings
     NAGDeathRadarSettings = nil
     local ok, err = pcall(function()
@@ -2392,8 +2394,50 @@ test("a map redraw with the settings missing draws nothing and does not raise", 
         WorldMapFrame:OnMapChanged()
         WorldMapFrame:Show()
     end)
+    local left = ns.OverlayCount()
     NAGDeathRadarSettings = saved
     assert(ok, "a redraw with no settings must not raise: " .. tostring(err))
+    eq(left, 0, "no cells of the last map stay drawn")
+end)
+
+-- The player's own handlers on the same surfaces (the map's box and menu entry, the radar's drag and tooltip), with
+-- the settings gone: nothing raises and nothing is written.
+test("the map box, the map menu entry and the radar's drag and tooltip raise nothing with the settings missing", function()
+    local function without(fn)
+        local saved = NAGDeathRadarSettings
+        NAGDeathRadarSettings = nil
+        local ok, err = pcall(fn)
+        local after = NAGDeathRadarSettings
+        NAGDeathRadarSettings = saved
+        assert(ok, "must not raise: " .. tostring(err))
+        eq(after, nil, "nothing wrote a settings table")
+    end
+    local ns = boot("nagdeath_base0.lua")
+    local t = assert(ns.MapToggle(), "PREMISE: the box on the map")
+    without(function()
+        t:SetChecked(false); t._scripts.OnClick(t)
+        t._scripts.OnEnter(t)
+    end)
+    eq(GameTooltip._lines[1], "Death heatmap: off", "the tooltip reads off")
+    boot("nagdeath_base0.lua", { menu = true, filterButton = true })
+    local root = fakeRoot()
+    S.modified[1].callback(WorldMapFrame.WorldMapTrackingOptionsButton, root, {})
+    local cb = root.added[3]
+    without(function()
+        eq(cb.isSelected(), false, "the menu entry reads unticked")
+        cb.setSelected()
+    end)
+    ns = bootRadar()
+    local f = ns.RadarFrame
+    S.player.alt = true; S.fire("MODIFIER_STATE_CHANGED")
+    f._scripts.OnDragStart(f)
+    eq(f._moving, true, "PREMISE: a drag is under way")
+    without(function()
+        f._scripts.OnDragStop(f)
+        f._scripts.OnEnter(f)
+        f._scripts.OnDragStart(f)
+        ns.Radar.Yards()
+    end)
 end)
 
 out(("%d passed, %d failed"):format(pass, fail))
