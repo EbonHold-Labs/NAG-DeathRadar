@@ -2435,6 +2435,29 @@ test("a PLAYER_LOGIN before the radar's ADDON_LOADED waits for the settings, the
     eq(#S.panels, panels, "a second PLAYER_LOGIN builds nothing twice")
 end)
 
+-- /ndr is registered when core.lua loads, before this addon's ADDON_LOADED makes the settings (red's LOW on 0.4.x):
+-- typed in that window it said so and changed nothing, instead of indexing a nil table.
+test("/ndr before the radar's ADDON_LOADED says it is still loading and raises nothing", function()
+    S.reset()
+    NAGDeathRadarSettings = nil
+    local ns = {}
+    for _, f in ipairs(FILES) do
+        if f == DATA_FILE then assert(loadfile(FIXTURES .. "nagdeath_base0.lua"))()
+        else assert(loadfile(ADDON .. f))("NAGDeathRadar", ns) end
+    end
+    for _, cmd in ipairs({ "", "show", "hide", "lock", "map on", "reset", "options", "world start", "preview on", "yards 50" }) do
+        local ok, err = pcall(SlashCmdList.NAGDEATHRADAR, cmd)
+        assert(ok, "/ndr " .. cmd .. " must not raise: " .. tostring(err))
+        eq(NAGDeathRadarSettings, nil, "/ndr " .. cmd .. " writes no settings table")
+    end
+    local said = S.prints[#S.prints]
+    assert(type(said) == "string" and said:find("still loading", 1, true), "it says so, got " .. tostring(said))
+    S.fire("ADDON_LOADED", "NAGDeathRadar")
+    S.fire("PLAYER_LOGIN")
+    SlashCmdList.NAGDEATHRADAR("hide")
+    eq(NAGDeathRadarSettings.radar, false, "after the load, /ndr works as before")
+end)
+
 -- The draw paths' own guard, apart from the start-up order: a redraw with the settings gone clears the heatmap and
 -- raises nothing.
 test("a map redraw with the settings missing clears the heatmap and does not raise", function()
