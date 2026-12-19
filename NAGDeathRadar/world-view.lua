@@ -27,61 +27,7 @@ function W.IsSelected()
     local s=NAGDeathRadarSettings
     return s and s.radar and s.mode=='world'
 end
-local function same(a,b)
-    -- Native waypoint coordinates can be rounded to float32 by the client.
-    return a and b and a.map==b.map and math.abs(a.x-b.x)<1e-6 and math.abs(a.y-b.y)<1e-6
-end
-local function snapshot()
-    local M,T=_G.C_Map,_G.C_SuperTrack
-    if type(M)~='table' or type(T)~='table' then error('Navigation unavailable') end
-    local point=read(M.GetUserWaypoint)
-    local p
-    if point then
-        local xy=point.position
-        if not public(xy) or type(xy)~='table' or not number(point.uiMapID,1,1e7)
-            or not number(xy.x,0,1) or not number(xy.y,0,1) then error('Waypoint unreadable') end
-        p={map=point.uiMapID,x=xy.x,y=xy.y}
-    end
-    local quest,user,kind=read(T.GetSuperTrackedQuestID),read(T.IsSuperTrackingUserWaypoint),read(T.GetHighestPrioritySuperTrackingType)
-    -- Forever returns nil when no quest is tracked (for example on a new character).
-    if quest==nil then quest=0 end
-    if not number(quest,0,1e9) or type(user)~='boolean' or (kind~=nil and not number(kind,0,100)) then error('Tracking unreadable') end
-    return {point=p,quest=quest,user=user,kind=kind}
-end
-local function owned(s)
-    return W.backup and same(s.point,W.ours) and s.user and s.kind==1 and s.quest==W.ownedQuest
-end
-local function waypointKind(s) return s.kind==nil or s.kind==0 or s.kind==1 end
-local function release()
-    if not W.backup then return true end
-    if ns.InCombat() then error('Restore deferred until out of combat') end
-    local s=snapshot()
-    -- Never replace an external waypoint or restore an old quest over a new one.
-    if same(s.point,W.ours) then
-        -- A setter can throw after writing the point or clearing the quest.
-        -- Only the original quest or its empty state is an attributable change.
-        W.restoreTarget=owned(s) or (W.selecting and waypointKind(s)
-            and (s.quest==0 or s.quest==W.backup.quest))
-        W.restoreQuest=s.quest
-        read(C_Map.ClearUserWaypoint)
-        s=snapshot()
-        if s.point then error('Waypoint restore incomplete') end
-    end
-    if W.restoreTarget and not s.point and s.quest==W.restoreQuest and waypointKind(s) then
-        if W.backup.quest>0 then read(C_SuperTrack.SetSuperTrackedQuestID,W.backup.quest)
-        else read(C_SuperTrack.SetSuperTrackedUserWaypoint,false) end
-        local restored=snapshot()
-        if restored.user or restored.quest~=W.backup.quest then error('Tracking restore incomplete') end
-    end
-    W.backup,W.ours,W.restoreTarget,W.restoreQuest,W.ownedQuest,W.selecting=nil,nil,nil,nil,nil,nil
-    return true
-end
-local function tryRelease()
-    local ok,why=pcall(release)
-    W.restorePoll=not ok and .25 or nil
-    W.lastRestoreError=not ok and tostring(why) or nil
-    return ok
-end
+local owner=ns.WaypointOwner.New()
 local function hide()
     for i=1,usedLines do lines[i]:Hide() end
     for i=1,usedTriangles do triangles[i]:Hide() end
@@ -118,7 +64,7 @@ local function note(reason)
 end
 local function ticker()
     if not driver then return end
-    local run=W.active or W.backup~=nil or (W.alpha or 0)>0
+    local run=W.active or owner:Status().borrowed or (W.alpha or 0)>0
     driver:SetScript('OnUpdate',run and function(_,dt) W.Update(dt) end or nil)
     driver:SetShown(run)
 end
@@ -129,14 +75,13 @@ function W.Stop(reason,keepFallback)
     if not W.active then W.replay=nil;W.sourceGeometry=nil end
     fallback(W.active)
     -- Repeated fallback pauses must leave an already scheduled retry to step().
-    local ok=not W.backup or (not W.restorePoll and tryRelease())
+    local ok=owner:Release()
     note(ok and (reason or 'stopped') or 'restoring');ticker()
 end
-local function checkOwner(s)
-    if owned(s) then return true end
-    W.navigationChange=('quest %s -> %s, waypoint %s, user %s, type %s'):format(
-        tostring(W.ownedQuest),tostring(s.quest),same(s.point,W.ours) and 'ours' or 'changed',
-        tostring(s.user),tostring(s.kind))
+local function checkOwner()
+    local ok,detail=owner:Check()
+    if ok then return true end
+    W.navigationChange=detail
     W.Stop('navigation_changed',true);return false
 end
 local function context()
@@ -182,28 +127,10 @@ local function replay(p,v)
     end end
     return q
 end
-local function acquire(v)
-    if W.backup then return true end
-    local s=snapshot()
-    if s.point or s.user or (s.kind~=nil and s.kind~=0) then W.Stop('waypoint_busy',true);return false end
-    if read(C_Map.CanSetUserWaypointOnMap,v.map)~=true then W.Stop('unavailable',true);return false end
-    if type(_G.UiMapPoint)~='table' or type(UiMapPoint.CreateFromCoordinates)~='function'
-        or type(_G.C_Navigation)~='table' then W.Stop('unavailable',true);return false end
-    W.backup=s
-    return true
-end
 local function selectPoint(i)
-    if W.ours and not checkOwner(snapshot()) then return end
     local p=W.points[i]
-    W.ours={map=W.batch.map,x=p.x,y=p.y}
-    W.selecting=true
-    if read(C_Map.SetUserWaypoint,UiMapPoint.CreateFromCoordinates(W.ours.map,p.x,p.y))~=true then error('Waypoint rejected') end
-    read(C_SuperTrack.SetSuperTrackedUserWaypoint,true)
-    local s=snapshot();W.selecting=false
-    -- Forever clears the quest when switching to waypoint tracking. Remember
-    -- that state separately from the quest to restore when sampling stops.
-    if s.quest==0 or s.quest==W.backup.quest then W.ownedQuest=s.quest end
-    if not checkOwner(s) then return end
+    local ok,reason,detail=owner:Select(W.batch.map,p.x,p.y)
+    if not ok then W.navigationChange=detail;W.Stop(reason,true);return end
     W.index,W.age,W.settleFrames=i,0,0;W.stats.switches=W.stats.switches+1
 end
 local function reject(reason,search)
@@ -227,7 +154,7 @@ local function begin(v)
     if not mesh then W.Stop(why);return end
     if mesh.empty then
         -- Paused fallback restoration is retried by step(), even outside danger.
-        if W.backup and W.armed then tryRelease() end
+        if W.armed then owner:Release(true) end
         hide();W.pose=nil;fallback(false);note('empty');W.poll=.15;return
     end
     W.sourceGeometry,W.sessionMap=p,v.map
@@ -236,7 +163,6 @@ local function begin(v)
     W.stats.attempts=W.stats.attempts+1
     local bounds,points=G.Anchors(v,W.quadrant)
     if not bounds then reject('map_edge',true);W.poll=.05;return end
-    if not acquire(v) then return end
     W.mesh,W.bounds,W.points,W.batch,W.samples,W.batchAge=mesh,bounds,points,v,{},0
     W.sourcePoints,W.sourceGeometry={},p
     W.sessionMap=v.map
@@ -289,10 +215,7 @@ local function draw(m)
     frame:Show();W.lastModel=m;W.fading=false;W.state='ok'
 end
 local function step(dt)
-    if W.backup and not W.armed and not ns.InCombat() then
-        W.restorePoll=math.max(0,(W.restorePoll or 0)-dt)
-        if W.restorePoll==0 and tryRelease() and not W.active then note('stopped') end
-    end
+    if not W.armed and owner:Update(dt) and not W.active then note('stopped') end
     if not W.active then
         ticker();return
     end
@@ -304,7 +227,7 @@ local function step(dt)
     local v=context()
     if not v then W.Stop('no_position',true);return end
     if W.sessionMap and v.map~=W.sessionMap then W.Stop('control');return end
-    if W.armed and W.ours and not checkOwner(snapshot()) then return end
+    if W.armed and not checkOwner() then return end
     if W.pose then
         local pose=W.pose
         pose.age=pose.age+dt;W.drawElapsed=(W.drawElapsed or 0)+dt
@@ -380,7 +303,7 @@ function W.Start(preview,allowSampling)
     W.stats={attempts=0,rejected=0,reasons={},batches=0,accepted=0,switches=0}
     W.active=true
     W.anchorSetting=NAGDeathRadarSettings.worldAnchors==true
-    W.armed=allowSampling~=false and W.anchorSetting and not W.backup and not ns.InCombat()
+    W.armed=allowSampling~=false and W.anchorSetting and not owner:Status().borrowed and not ns.InCombat()
     note(ns.InCombat() and 'combat' or (W.armed and 'calibrating' or 'directional'));ticker()
 end
 function W.Refresh(s)
@@ -414,11 +337,11 @@ function W.Init()
     caption=text:CreateFontString(nil,'OVERLAY','GameFontNormalSmall')
     driver:SetScript('OnEvent',function(_,event)
         if event=='PLAYER_REGEN_ENABLED' then
-            if W.backup and tryRelease() and not W.active then note('stopped') end
+            if owner:Status().borrowed and owner:Release(true) and not W.active then note('stopped') end
             ticker();return
         end
         if event=='PLAYER_REGEN_DISABLED' then if W.active and W.armed then W.Stop('combat',true) end;return end
-        if W.active or W.backup then W.Stop('control') end
+        if W.active or owner:Status().borrowed then W.Stop('control') end
     end)
     for _,e in ipairs({'PLAYER_LEAVING_WORLD','PLAYER_CONTROL_LOST','PLAYER_LOGOUT','ZONE_CHANGED_NEW_AREA',
         'PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED'}) do driver:RegisterEvent(e) end
@@ -426,9 +349,10 @@ function W.Init()
 end
 function W.Status()
     local s=W.stats
+    local navigation=owner:Status()
     local report=('World view: %s; attempts %d; accepted %d; rejected %d; %.1f accepted/s; tracking %s'):format(
         W.state,s.attempts or 0,s.accepted or 0,s.rejected or 0,
-        (s.accepted or 0)/math.max(.001,s.elapsed or 0),W.backup and 'borrowed' or 'released')
+        (s.accepted or 0)/math.max(.001,s.elapsed or 0),navigation.borrowed and 'borrowed' or 'released')
     local reasons={}
     report=report..'; waypoint sampling '..(W.armed and 'on' or 'off')
         ..'; display '..((ns.Perspective and ns.Perspective.fallback) and 'approximate character direction' or (W.pose and 'camera projection' or 'hidden'))
@@ -443,6 +367,6 @@ function W.Status()
     if s.lastError then report=report..('; holdout %.1f px, drift %.1f px'):format(s.lastError,s.lastDrift) end
     if W.state=='error' and W.lastError then report=report..'; '..W.lastError end
     if W.state=='navigation_changed' and W.navigationChange then report=report..'; '..W.navigationChange end
-    if W.lastRestoreError then report=report..'; restore error: '..W.lastRestoreError end
+    if navigation.restoreError then report=report..'; restore error: '..navigation.restoreError end
     return report
 end

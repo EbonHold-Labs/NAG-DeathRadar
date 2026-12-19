@@ -6,11 +6,12 @@ local function test(name,f)
     count=count+1;local ok,why=pcall(f)
     if not ok then failed=failed+1;io.write('FAIL '..name..': '..tostring(why)..'\n') end
 end
+local function borrowed(w)return w.Status():find('; tracking borrowed',1,true)~=nil end
 local function boot(opts)
     opts=opts or {};S.reset({secrets=true,build=opts.build})
     assert(loadfile('tests/fixtures/nagdeath_base0.lua'))()
     local ns={}
-    for _,name in ipairs({'core','options','overlay','radar','perspective-geometry','perspective','world-projection','world-view'}) do
+    for _,name in ipairs({'core','options','overlay','radar','perspective-geometry','perspective','world-projection','waypoint-owner','world-view'}) do
         assert(loadfile('NAGDeathRadar/'..name..'.lua'))('NAGDeathRadar',ns)
     end
     local nav={quest=99411,user=false,point=nil,writes=0,camera=0,bad=false,clamped=false}
@@ -65,7 +66,7 @@ test('wrong-game data keeps its note and never acquires navigation in either Wor
         assert(not ns.data and ns.dataReason=='flavor')
         SlashCmdList.NAGDEATHRADAR('mode world');tick(2)
         assert(w.state=='no_data' and w.statusText:GetText()=='no data for this game')
-        assert(n.writes==0 and not w.backup and not w.armed and not ns.Perspective.fallback)
+        assert(n.writes==0 and not borrowed(w) and not w.armed and not ns.Perspective.fallback)
     end
 end)
 
@@ -82,7 +83,7 @@ test('world selector produces weak fill, transparent frames, and restores tracki
     local fill
     for _,o in ipairs(S.objects) do if o._parent==w.frame and o._kind==S.KINDS.TEXTURE then fill=o;break end end
     assert(fill and fill._color[4]<=.05)
-    SlashCmdList.NAGDEATHRADAR('world stop');assert(not w.armed and not w.backup and not n.point and not n.user and n.quest==99411)
+    SlashCmdList.NAGDEATHRADAR('world stop');assert(not w.armed and not borrowed(w) and not n.point and not n.user and n.quest==99411)
 end)
 
 test('a new character with nil quest and tracking type can start and restore navigation',function()
@@ -91,14 +92,14 @@ test('a new character with nil quest and tracking type can start and restore nav
     SlashCmdList.NAGDEATHRADAR('world preview');tick(24)
     assert(w.state=='ok',tostring(w.lastError))
     SlashCmdList.NAGDEATHRADAR('world stop')
-    assert(not w.backup and not n.point and not n.user and n.quest==nil)
+    assert(not borrowed(w) and not n.point and not n.user and n.quest==nil)
 end)
 
 test('native waypoint selection can clear a quest without causing a takeover',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('world preview');tick(24)
     assert(w.armed and w.state=='ok' and n.quest==nil,w.state)
     SlashCmdList.NAGDEATHRADAR('world stop')
-    assert(n.quest==99411 and not n.point and not n.user and not w.backup)
+    assert(n.quest==99411 and not n.point and not n.user and not borrowed(w))
 end)
 
 test('clients retaining the quest during waypoint selection are still supported',function()
@@ -111,7 +112,7 @@ end)
 test('a partial tracking setter failure restores the cleared quest and empty flag',function()
     local _,w,n,tick=boot();n.trackFail=true
     SlashCmdList.NAGDEATHRADAR('world preview');tick(3)
-    assert(not w.armed and not w.backup and not n.point and not n.user and n.quest==99411)
+    assert(not w.armed and not borrowed(w) and not n.point and not n.user and n.quest==99411)
 end)
 
 test('malformed quest values are rejected without navigation writes',function()
@@ -278,9 +279,9 @@ end)
 test('combat stops writes, defers restore, and never resumes automatically',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(12)
     S.player.combat=true;local writes=n.writes;S.fire('PLAYER_REGEN_DISABLED');tick(3)
-    assert(not w.armed and w.backup and n.writes==writes)
+    assert(not w.armed and borrowed(w) and n.writes==writes)
     S.player.combat=false;S.fire('PLAYER_REGEN_ENABLED');tick(2)
-    assert(not w.armed and not w.backup and n.quest==99411 and not n.user and not n.point)
+    assert(not w.armed and not borrowed(w) and n.quest==99411 and not n.user and not n.point)
 end)
 test('partial setter failure restores only our own point',function()
     local _,w,n,tick=boot();n.writeFail=true;SlashCmdList.NAGDEATHRADAR('mode world');tick(3)
@@ -289,19 +290,19 @@ end)
 test('restore failure after clearing the point is retried without losing the quest',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(12)
     n.restoreFail=true;SlashCmdList.NAGDEATHRADAR('world stop')
-    assert(w.backup and not n.point)
+    assert(borrowed(w) and not n.point)
     n.restoreFail=false;tick(40)
-    assert(not w.backup and not n.user and n.quest==99411)
+    assert(not borrowed(w) and not n.user and n.quest==99411)
 end)
 test('failed restoration is throttled and its cause is available in status',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('world preview');tick(24)
     local tries=0;local setter=C_SuperTrack.SetSuperTrackedQuestID
     C_SuperTrack.SetSuperTrackedQuestID=function(id)tries=tries+1;return setter(id)end
     n.restoreFail=true;SlashCmdList.NAGDEATHRADAR('world stop');tick(20)
-    assert(w.backup and w.state=='restoring' and tries==1,tostring(tries))
+    assert(borrowed(w) and w.state=='restoring' and tries==1,tostring(tries))
     assert(w.Status():find('restore error',1,true))
     n.restoreFail=false;tick(40)
-    assert(not w.backup and n.quest==99411 and not n.user)
+    assert(not borrowed(w) and n.quest==99411 and not n.user)
 end)
 
 for _,position in ipairs({'missing','valid','empty'}) do
@@ -316,12 +317,12 @@ test('fallback restoration stays throttled with '..position..' position',functio
         return setter(id)
     end
     n.restoreFail=true;S.player.x=nil;tick(1,1/60)
-    assert(tries==1 and w.active and not w.armed and w.backup and not n.point)
-    local backup=w.backup
+    assert(tries==1 and w.active and not w.armed and borrowed(w) and not n.point)
+    local quest,user=n.quest,n.user
     if position~='missing' then S.player.x=position=='empty' and .95 or .5 end
     for i=1,60 do
         elapsed=elapsed+1/60;tick(1,1/60)
-        assert(w.active and not w.armed and w.backup==backup)
+        assert(w.active and not w.armed and borrowed(w) and not n.point and n.quest==quest and n.user==user)
         assert(not w.navigationChange,'stopped sampler reported its own cleared pin as a takeover')
         if i<=14 then assert(tries==1,'fallback bypassed the restore delay') end
     end
@@ -331,8 +332,8 @@ test('fallback restoration stays throttled with '..position..' position',functio
     assert(w.Status():find('restore error',1,true))
     n.restoreFail=false;S.player.x=.5
     for _=1,30 do elapsed=elapsed+1/60;tick(1,1/60) end
-    assert(not w.backup and not n.point and not n.user and n.quest==99411)
-    assert(w.active and not w.armed and not w.lastRestoreError)
+    assert(not borrowed(w) and not n.point and not n.user and n.quest==99411)
+    assert(w.active and not w.armed and not w.Status():find('restore error',1,true))
     assert(not tooSoon,'recovery bypassed the restore delay')
     assert(ns.Perspective.frame:IsShown() and ns.Perspective.fallback)
     local writes,restores=n.writes,tries
@@ -345,7 +346,7 @@ test('a new quest during a deferred restoration is preserved',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('world preview');tick(24)
     n.restoreFail=true;SlashCmdList.NAGDEATHRADAR('world stop')
     n.quest=77;n.user=false;n.restoreFail=false;tick(40)
-    assert(not w.backup and n.quest==77 and not n.point and not n.user)
+    assert(not borrowed(w) and n.quest==77 and not n.point and not n.user)
 end)
 test('clamped samples fade geometry out within 160ms',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(24)
@@ -390,7 +391,7 @@ test('switching view or hiding restores quest and stops the world ticker',functi
     for _,command in ipairs({'mode perspective','mode radar','hide'}) do
         local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(15)
         SlashCmdList.NAGDEATHRADAR(command);tick(2)
-        assert(not w.armed and not w.backup and not w.driver:GetScript('OnUpdate') and not n.point and not n.user)
+        assert(not w.armed and not borrowed(w) and not w.driver:GetScript('OnUpdate') and not n.point and not n.user)
     end
 end)
 test('world replay is marked, copied, and explicitly stopped',function()
@@ -454,7 +455,7 @@ test('combat retains a read-only direction view and never resumes waypoint write
     assert(w.active and not w.armed and n.writes==writes)
     assert(ns.Perspective.frame:IsShown() and ns.Perspective.fallback.geometry==w.replay)
     S.player.combat=false;S.fire('PLAYER_REGEN_ENABLED');tick(3)
-    assert(not w.backup and not n.point and n.quest==99411)
+    assert(not borrowed(w) and not n.point and n.quest==99411)
     writes=n.writes;S.player.x=S.player.x+.001;tick(30)
     assert(n.writes==writes and not w.armed and ns.Perspective.frame:IsShown())
 end)
@@ -487,9 +488,9 @@ end)
 test('help, options, diagnostics and status do not interrupt an active sampler',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('world preview');tick(24)
     for _,command in ipairs({'','help','options','probe','world status','unknown-command'}) do
-        local writes,backup,pose,stats=n.writes,w.backup,w.pose,w.stats
+        local writes,leased,point,quest,user,pose,stats=n.writes,borrowed(w),n.point,n.quest,n.user,w.pose,w.stats
         SlashCmdList.NAGDEATHRADAR(command)
-        assert(n.writes==writes and w.backup==backup and w.pose==pose and w.stats==stats,
+        assert(n.writes==writes and borrowed(w)==leased and n.point==point and n.quest==quest and n.user==user and w.pose==pose and w.stats==stats,
             'read-only command interrupted navigation: '..command)
         assert(w.active and w.armed)
     end
@@ -549,7 +550,7 @@ end)
 test('map/control changes stop sampling and release ownership',function()
     for _,event in ipairs({'PLAYER_LOGOUT','PLAYER_CONTROL_LOST','PLAYER_LEAVING_WORLD','ZONE_CHANGED_NEW_AREA'}) do
         local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(12);S.fire(event);tick(2)
-        assert(not w.armed and not w.backup and not n.point)
+        assert(not w.armed and not borrowed(w) and not n.point)
     end
 end)
 test('secret samples stop without arithmetic on the secret',function()
