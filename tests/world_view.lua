@@ -236,6 +236,21 @@ test('running does not relax the repeated-anchor camera drift limit',function()
     assert(w.stats.accepted==0 and w.stats.reasons.drift>0 and not w.frame:IsShown())
     assert(w.quadrant==0,'a visible reference should be retried after temporary camera drift')
 end)
+test('a rejected replacement releases the previous anchor and restores the quest',function()
+    for _,failure in ipairs({'reject','throw'}) do
+        local _,w,n,tick=boot()
+        local setter=C_Map.SetUserWaypoint
+        C_Map.SetUserWaypoint=function(p)
+            if not n.point then return setter(p) end
+            if failure=='throw' then error('Blocked before writing') end
+            return false
+        end
+        SlashCmdList.NAGDEATHRADAR('world preview')
+        tick(12)
+        assert(w.state=='error' and not w.armed)
+        assert(not n.point and not n.user and n.quest==99411 and not borrowed(w),failure)
+    end
+end)
 test('external waypoint takeover pauses without overwriting the new target',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(12)
     local p=UiMapPoint.CreateFromCoordinates(1429,.12,.23);n.point=p

@@ -108,6 +108,33 @@ test('a setter that writes then throws leaves only attributable state to release
     end
 end)
 
+for _,outcome in ipairs({'reject','throw','written','external','new quest'}) do
+test('a failed replacement cleans up only attributable points: '..outcome,function()
+    local owner,n=boot()
+    assert(select(owner))
+    local previous,other=n.point,point(.1,.2)
+    C_Map.SetUserWaypoint=function(p)
+        if outcome=='written' then n.point=p
+        elseif outcome=='external' then n.point=other
+        elseif outcome=='new quest' then n.quest=77;n.user=false end
+        if outcome=='reject' then return false end
+        error('Replacement failed')
+    end
+    local ok,why=pcall(owner.Select,owner,1429,.6,.7)
+    assert(not ok and why:find(outcome=='reject' and 'Waypoint rejected' or 'Replacement failed',1,true))
+    if outcome=='reject' or outcome=='throw' then assert(n.point==previous) end
+    local writes=n.writes
+    assert(owner:Status().borrowed and owner:Release() and not owner:Status().borrowed)
+    if outcome=='external' then
+        assert(n.point==other and n.writes==writes and n.restores==0)
+    elseif outcome=='new quest' then
+        assert(not n.point and n.quest==77 and n.restores==0)
+    else
+        assert(not n.point and n.quest==99411 and not n.user and n.restores==1)
+    end
+end)
+end
+
 test('a failed clear retries restoration after the attributable point is gone',function()
     local owner,n=boot();assert(select(owner));n.clearFail=true
     assert(not owner:Release() and not n.point and owner:Status().borrowed)

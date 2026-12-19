@@ -68,11 +68,14 @@ function ns.WaypointOwner.New()
         end
         local ok,detail=self:Check()
         if not ok then return false,'navigation_changed',detail end
-        ours={map=map,x=x,y=y}
-        selecting=true
-        if read(C_Map.SetUserWaypoint,UiMapPoint.CreateFromCoordinates(ours.map,x,y))~=true then error('Waypoint rejected') end
+        -- A rejected replacement can leave the last anchor in place. A setter
+        -- that throws after writing can instead leave the requested point.
+        local point=UiMapPoint.CreateFromCoordinates(map,x,y)
+        selecting={map=map,x=x,y=y}
+        if read(C_Map.SetUserWaypoint,point)~=true then error('Waypoint rejected') end
+        ours=selecting
         read(C_SuperTrack.SetSuperTrackedUserWaypoint,true)
-        local s=snapshot();selecting=false
+        local s=snapshot();selecting=nil
         -- Forever clears the quest when switching to waypoint tracking. Remember
         -- that state separately from the quest to restore when sampling stops.
         if s.quest==0 or s.quest==backup.quest then ownedQuest=s.quest end
@@ -85,7 +88,7 @@ function ns.WaypointOwner.New()
         if ns.InCombat() then error('Restore deferred until out of combat') end
         local s=snapshot()
         -- Never replace an external waypoint or restore an old quest over a new one.
-        if same(s.point,ours) then
+        if same(s.point,ours) or same(s.point,selecting) then
             -- A setter can throw after writing the point or clearing the quest.
             -- Only the original quest or its empty state is an attributable change.
             restoreTarget=owned(s) or (selecting and waypointKind(s)
