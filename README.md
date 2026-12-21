@@ -354,6 +354,7 @@ luajit tests/perspective_geometry.lua
 luajit tests/perspective_shared.lua
 luajit tests/perspective_runtime.lua
 luajit tests/world_projection.lua
+luajit tests/waypoint_owner.lua
 luajit tests/world_view.lua
 ```
 
