@@ -574,6 +574,28 @@ test('secret samples stop without arithmetic on the secret',function()
     assert(not w.armed and not n.point)
 end)
 
+test('a map setter takeover stops sampling before tracking an external point',function()
+    local _,w,n,tick=boot()
+    local external=UiMapPoint.CreateFromCoordinates(1429,.1,.2)
+    C_Map.SetUserWaypoint=function()
+        n.point=external;n.quest=77;return true
+    end
+    SlashCmdList.NAGDEATHRADAR('mode world');tick(3)
+    assert(not w.armed and w.state=='navigation_changed')
+    assert(n.point==external and n.quest==77 and not n.user and n.writes==0)
+end)
+
+test('restricted position stops sampling without asking UnitPosition for a fallback',function()
+    local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(24)
+    assert(w.armed and n.point)
+    local previous=_G.UnitPosition
+    local reads=0;_G.UnitPosition=function()reads=reads+1;return 10,20,0,1 end
+    C_Map.GetPlayerMapPosition=function()return S.SECRET end
+    tick(3)
+    _G.UnitPosition=previous
+    assert(not w.armed and not n.point and n.quest==99411 and reads==0)
+end)
+
 test('status reports the captured runtime error after releasing navigation',function()
     local _,w,n,tick=boot();SlashCmdList.NAGDEATHRADAR('mode world');tick(1)
     n.bad=true;tick(3)

@@ -72,10 +72,23 @@ function ns.WaypointOwner.New()
         -- that throws after writing can instead leave the requested point.
         local point=UiMapPoint.CreateFromCoordinates(map,x,y)
         selecting={map=map,x=x,y=y}
+        local previousQuest=ours and ownedQuest or backup.quest
         if read(C_Map.SetUserWaypoint,point)~=true then error('Waypoint rejected') end
+        -- A successful map setter is not proof of ownership. Another addon
+        -- can change the point or tracked quest before tracking is enabled.
+        -- Never enable tracking (which can clear a quest) until read-back
+        -- confirms our requested point and attributable navigation state.
+        local s=snapshot()
+        if not same(s.point,selecting) or not waypointKind(s)
+            or (s.quest~=0 and s.quest~=previousQuest) then
+            change=('quest %s -> %s, waypoint %s, user %s, type %s'):format(
+                tostring(previousQuest),tostring(s.quest),same(s.point,selecting) and 'ours' or 'changed',
+                tostring(s.user),tostring(s.kind))
+            return false,'navigation_changed',change
+        end
         ours=selecting
         read(C_SuperTrack.SetSuperTrackedUserWaypoint,true)
-        local s=snapshot();selecting=nil
+        s=snapshot();selecting=nil
         -- Forever clears the quest when switching to waypoint tracking. Remember
         -- that state separately from the quest to restore when sampling stops.
         if s.quest==0 or s.quest==backup.quest then ownedQuest=s.quest end

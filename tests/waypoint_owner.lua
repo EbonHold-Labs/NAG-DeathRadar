@@ -222,11 +222,40 @@ test('unsupported maps decline selection without navigation writes',function()
     assert(not owner:Status().borrowed)
 end)
 
+test('a successful setter that yields to a newer waypoint does not track it',function()
+    local owner,n=boot();local external=point(.1,.2)
+    C_Map.SetUserWaypoint=function() n.point=external;return true end
+    local ok,reason=select(owner)
+    assert(not ok and reason=='navigation_changed')
+    assert(n.point==external and not n.user and n.quest==99411 and n.writes==0)
+    assert(owner:Release() and n.point==external and n.quest==99411)
+end)
+
+test('a newer quest selected by a map setter is not cleared by tracking our pin',function()
+    local owner,n=boot();local set=C_Map.SetUserWaypoint
+    C_Map.SetUserWaypoint=function(p) set(p);n.quest=77;return true end
+    local ok,reason=select(owner)
+    assert(not ok and reason=='navigation_changed')
+    assert(n.point and not n.user and n.quest==77)
+    assert(owner:Release() and not n.point and n.quest==77 and n.restores==0)
+end)
+
+test('a replacement setter that reports success without writing never tracks stale navigation',function()
+    local owner,n=boot();assert(select(owner))
+    local before=n.writes
+    C_Map.SetUserWaypoint=function()return true end
+    local ok,reason=owner:Select(1429,.6,.7)
+    assert(not ok and reason=='navigation_changed' and n.writes==before)
+    assert(owner:Release() and not n.point and n.quest==99411)
+end)
+
 test('acquisition and selection retain native getter and setter order',function()
     local owner,n=boot();assert(select(owner))
     assert(table.concat(n.calls,',')==table.concat({
         'GetUserWaypoint','GetSuperTrackedQuestID','IsSuperTrackingUserWaypoint','GetHighestPrioritySuperTrackingType',
-        'CanSetUserWaypointOnMap','CreateFromCoordinates','SetUserWaypoint','SetSuperTrackedUserWaypoint',
+        'CanSetUserWaypointOnMap','CreateFromCoordinates','SetUserWaypoint',
+        'GetUserWaypoint','GetSuperTrackedQuestID','IsSuperTrackingUserWaypoint','GetHighestPrioritySuperTrackingType',
+        'SetSuperTrackedUserWaypoint',
         'GetUserWaypoint','GetSuperTrackedQuestID','IsSuperTrackingUserWaypoint','GetHighestPrioritySuperTrackingType'},','))
 end)
 
