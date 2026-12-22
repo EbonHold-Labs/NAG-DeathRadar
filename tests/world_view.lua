@@ -579,5 +579,25 @@ test('world anchors on is refused when the client keeps C_Navigation from addons
     end
 end)
 
+test('a saved world anchors setting or the panel box never moves a pin when C_Navigation is kept from addons',function()
+    for _,block in ipairs({'missing','nofunction','raising'}) do
+        local ns,w,n,tick=boot() -- worldAnchors saved true (1.60.1 opt-in)
+        if block=='missing' then _G.C_Navigation=nil
+        elseif block=='nofunction' then C_Navigation.GetFrame=nil
+        else C_Navigation.GetFrame=function()error('secure only')end end
+        SlashCmdList.NAGDEATHRADAR('world start');tick(24)
+        assert(n.writes==0 and not n.point and n.quest==99411 and not w.backup,block)
+        assert(w.active and ns.Perspective.fallback,block)
+        -- the panel's check box refuses too
+        NAGDeathRadarSettings.worldAnchors=false;ns.Apply()
+        local box=S.panels[1].panel.boxes.worldAnchors
+        local said={};local say=ns.Say;ns.Say=function(m)said[#said+1]=m end
+        box:SetChecked(true);box._scripts.OnClick(box);tick(24)
+        ns.Say=say
+        assert(box:GetChecked()==false and NAGDeathRadarSettings.worldAnchors==false and n.writes==0,block)
+        assert(table.concat(said,'\n'):find('not available on this client',1,true),block)
+    end
+end)
+
 io.write(('World view: %d checks, %d failures\n'):format(count,failed))
 if failed>0 then os.exit(1) end

@@ -188,7 +188,7 @@ local function acquire(v)
     if s.point or s.user or (s.kind~=nil and s.kind~=0) then W.Stop('waypoint_busy',true);return false end
     if read(C_Map.CanSetUserWaypointOnMap,v.map)~=true then W.Stop('unavailable',true);return false end
     if type(_G.UiMapPoint)~='table' or type(UiMapPoint.CreateFromCoordinates)~='function'
-        or type(_G.C_Navigation)~='table' then W.Stop('unavailable',true);return false end
+        or not ns.NavigationUsable() then W.Stop('unavailable',true);return false end
     W.backup=s
     return true
 end

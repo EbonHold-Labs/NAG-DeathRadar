@@ -117,6 +117,11 @@ function ns.BuildPanel()
         label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
         label:SetText(it[2])
         cb:SetScript("OnClick", function(self)
+            if key == "worldAnchors" and self:GetChecked() and not ns.NavigationUsable() then
+                self:SetChecked(false)
+                ns.Say(ns.NAV_BLOCKED)
+                return
+            end
             NAGDeathRadarSettings[key] = self:GetChecked() and true or false
             ns.Apply()
         end)
