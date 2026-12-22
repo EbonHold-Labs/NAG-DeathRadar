@@ -565,5 +565,19 @@ test('status reports the captured runtime error after releasing navigation',func
     assert(w.lastError and w.Status():find(w.lastError,1,true))
 end)
 
+test('world anchors on is refused when the client keeps C_Navigation from addons, and nothing is sampled',function()
+    for _,block in ipairs({'missing','raising'}) do
+        local ns,w,n,tick=boot({anchors=false})
+        if block=='missing' then _G.C_Navigation=nil else C_Navigation.GetFrame=function()error('secure only')end end
+        local said={};local say=ns.Say;ns.Say=function(m)said[#said+1]=m end
+        SlashCmdList.NAGDEATHRADAR('world start');tick(3)
+        SlashCmdList.NAGDEATHRADAR('world anchors on');tick(24)
+        ns.Say=say
+        assert(not NAGDeathRadarSettings.worldAnchors and not w.armed and n.writes==0,block)
+        assert(table.concat(said,'\n'):find('not available on this client',1,true),block)
+        assert(w.active and ns.Perspective.fallback,block)
+    end
+end)
+
 io.write(('World view: %d checks, %d failures\n'):format(count,failed))
 if failed>0 then os.exit(1) end

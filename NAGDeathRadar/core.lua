@@ -570,6 +570,12 @@ function ns.Command(s, msg)
         local anchors=arg:match('^anchors%s+(%S+)$')
         if anchors then
             if anchors~='on' and anchors~='off' then return s, { 'world anchors takes on or off' } end
+            -- Forever 1.60.2 makes C_Navigation secure-only (PTR 71567): the sampler then has no screen mark to read,
+            -- so it is refused here; the world view keeps its approximate direction either way.
+            local nav=rawget(_G,'C_Navigation')
+            if anchors=='on' and not (type(nav)=='table' and type(nav.GetFrame)=='function' and pcall(nav.GetFrame)) then
+                return s, { 'world anchors are not available on this client (it keeps the navigation mark from addons); the world view stays approximate' }
+            end
             s.worldAnchors=anchors=='on'
             return s, { 'Waypoint camera sampling '..(s.worldAnchors and 'ON: moves map/minimap pins' or 'OFF: no map/minimap pin spam') }
         end
